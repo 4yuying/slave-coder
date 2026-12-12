@@ -2,7 +2,7 @@
   "name": "clap-arcade",
   "version": "1.1.0",
   "description": "Sound-controlled pixel-art desktop pets",
-  "homepage": "https://github.com/4yuying/sound-arcade",
+  "homepage": "https://github.com/4yuying/slave-coder",
   "author": "Clap Arcade contributors <clap-arcade@users.noreply.github.com>",
   "main": "main.cjs",
   "private": true,

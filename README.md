@@ -1,12 +1,12 @@
-# Sound Arcade
+# slave-coder
 
-Sound Arcade is a sound-controlled pixel-art desktop toy for macOS, Windows, and Linux. Trigger the animation with a clap, or teach it a short sound of your own. Choose Codex, Claude, or Antigravity and watch each hit add to your score.
+slave-coder is a sound-controlled pixel-art desktop toy for macOS, Windows, and Linux. Trigger the animation with a clap, or teach it a short sound of your own. Choose Codex, Claude, or Antigravity and watch each hit add to your score.
 
-![Ten-second Sound Arcade demo with Claude and the live token rate](assets/clap-arcade-showcase-decimals.gif)
+![Ten-second slave-coder demo with Claude and the live token rate](assets/clap-arcade-showcase-decimals.gif)
 
 ## Install
 
-Download the installer for your system from [GitHub Releases](https://github.com/4yuying/sound-arcade/releases). The repository is private, so sign in with an account that has access. Version 1.1.0 is packaged under the original name, **Clap Arcade**.
+Download the installer for your system from [GitHub Releases](https://github.com/4yuying/slave-coder/releases). The repository is private, so sign in with an account that has access. Version 1.1.0 is packaged under the original name, **Clap Arcade**.
 
 | System | Installer |
 | --- | --- |
@@ -16,7 +16,7 @@ Download the installer for your system from [GitHub Releases](https://github.com
 
 The macOS build is ad hoc signed and the Windows installer is unsigned. The Linux overlay uses X11 or XWayland for positioning. The same three characters, animations, size options, trigger modes, sensitivity, and lifetime scoring are available on all platforms. Scores and trained sounds are saved locally on each device. On Windows and Linux, the built-in clap detector uses sound features and suppresses keyboard activity while the control panel has focus.
 
-GitHub Actions builds installers on [manual runs](https://github.com/4yuying/sound-arcade/actions/workflows/installers.yml) and uploads them to GitHub Releases for version tags.
+GitHub Actions builds installers on [manual runs](https://github.com/4yuying/slave-coder/actions/workflows/installers.yml) and uploads them to GitHub Releases for version tags.
 
 ## Build and run
 
