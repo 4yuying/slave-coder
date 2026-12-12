@@ -23,12 +23,6 @@ struct Controls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             title
-            Picker("Desk pet", selection: $settings.pet) {
-                ForEach(PetKind.allCases) { pet in
-                    Text(pet.rawValue).tag(pet)
-                }
-            }
-            .pickerStyle(.segmented)
             scoreboard
             Divider().overlay(seam)
             audio
@@ -144,8 +138,14 @@ struct Controls: View {
                 .toggleStyle(.checkbox)
                 .help("Hide the overlay and pause clap detection")
             Spacer()
-            Text("Drag the pets to move")
-                .foregroundStyle(muted)
+            Picker("Model", selection: $settings.pet) {
+                ForEach(PetKind.allCases) { pet in
+                    Text(pet.rawValue).tag(pet)
+                }
+            }
+            .pickerStyle(.menu)
+            .labelsHidden()
+            .fixedSize()
         }
         .font(.system(size: 12, weight: .medium))
     }
