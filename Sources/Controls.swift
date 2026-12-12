@@ -60,13 +60,8 @@ struct Controls: View {
                 .frame(width: 35, height: 35)
                 .background(mint.opacity(0.10), in: RoundedRectangle(cornerRadius: 7))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("Clap Arcade")
-                    .font(.system(size: 22, weight: .black, design: .monospaced))
-                Text("拍手甩鞭")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(muted)
-            }
+            Text("Clap Arcade")
+                .font(.system(size: 22, weight: .black, design: .monospaced))
         }
     }
 

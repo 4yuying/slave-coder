@@ -47,7 +47,7 @@ final class Arcade: NSObject, NSApplicationDelegate {
         if let button = statusItem.button {
             button.target = self
             button.action = #selector(toggleControls)
-            button.toolTip = "Clap Arcade · 拍手甩鞭"
+            button.toolTip = "Clap Arcade"
         }
 
         microphone.onState = { [weak self] state in self?.microphoneDidChange(state) }

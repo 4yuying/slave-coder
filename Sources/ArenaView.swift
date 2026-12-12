@@ -50,9 +50,9 @@ final class ArenaView: NSView {
         return formatter
     }()
     private static let replies = [
-        "HEY! I WAS CODING!", "手下留情！", "THAT WAS MY CACHE!",
-        "還在跑測試啦！", "I FELT THAT IN PROD.", "又來？給我休息一下！",
-        "I'M GONNA NEED MORE TOKENS.", "好啦，我再跑一次。"
+        "HEY! I WAS CODING!", "EASY THERE!", "THAT WAS MY CACHE!",
+        "THE TESTS ARE STILL RUNNING!", "I FELT THAT IN PROD.", "AGAIN? GIVE ME A SECOND!",
+        "I'M GONNA NEED MORE TOKENS.", "OKAY, I'LL RUN IT AGAIN."
     ]
 
     var score = ArenaScore()
