@@ -1,0 +1,104 @@
+name: Desktop installers
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  native-macos:
+    name: macOS ${{ matrix.arch }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: macos-15, arch: arm64 }
+          - { runner: macos-15-intel, arch: x64 }
+    steps:
+      - uses: actions/checkout@v5
+      - run: ./Scripts/check.sh
+      - run: ./Scripts/build.sh
+      - name: Create disk image
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          mkdir -p dist "$RUNNER_TEMP/disk-image"
+          ditto "Clap Arcade.app" "$RUNNER_TEMP/disk-image/Clap Arcade.app"
+          ln -s /Applications "$RUNNER_TEMP/disk-image/Applications"
+          hdiutil create -volname "Clap Arcade" -srcfolder "$RUNNER_TEMP/disk-image" -format UDZO "dist/Clap-Arcade-macOS-$ARCH.dmg"
+          hdiutil verify "dist/Clap-Arcade-macOS-$ARCH.dmg"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Clap-Arcade-macOS-${{ matrix.arch }}
+          path: dist/*.dmg
+          if-no-files-found: error
+
+  portable:
+    name: ${{ matrix.os }} x64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-2025, os: Windows, target: win }
+          - { runner: ubuntu-24.04, os: Linux, target: linux }
+    defaults:
+      run:
+        shell: bash
+        working-directory: Portable
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: Portable/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - if: runner.os == 'Windows'
+        run: npx --no-install electron tests/smoke.cjs
+      - if: runner.os == 'Linux'
+        run: xvfb-run -a npx --no-install electron --no-sandbox tests/smoke.cjs
+      - name: Package installer
+        env:
+          TARGET: ${{ matrix.target }}
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        run: npm run package -- "--$TARGET" --x64
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Clap-Arcade-${{ matrix.os }}-x64
+          path: |
+            Portable/dist/*.exe
+            Portable/dist/*.AppImage
+            Portable/dist/*.deb
+          if-no-files-found: error
+
+  release:
+    name: Attach installers to release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [native-macos, portable]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: Clap-Arcade-*
+          path: installers
+          merge-multiple: true
+      - name: Publish release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" installers/* --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
+          fi

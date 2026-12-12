@@ -1,3 +1,5 @@
 /Clap Arcade.app/
 /.DS_Store
 /.clap-build.*/
+/Portable/node_modules/
+/Portable/dist/

@@ -1,0 +1,27 @@
+{
+  "name": "clap-arcade",
+  "version": "1.1.0",
+  "description": "Clap-controlled pixel art desktop pets",
+  "homepage": "https://github.com/4yuying/clap-arcade",
+  "author": "Clap Arcade contributors <clap-arcade@users.noreply.github.com>",
+  "main": "main.cjs",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.mjs",
+    "package": "electron-builder --publish never"
+  },
+  "devDependencies": {
+    "electron": "45.7.0",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "local.claparcade.desktop",
+    "productName": "Clap Arcade",
+    "artifactName": "Clap-Arcade-${version}-${os}-${arch}.${ext}",
+    "files": ["*.cjs", "renderer/**/*"],
+    "directories": {"output": "dist"},
+    "win": {"target": "nsis"},
+    "linux": {"target": ["AppImage", "deb"], "category": "Game", "icon": "renderer/art/icon.png"}
+  }
+}

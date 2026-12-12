@@ -72,6 +72,7 @@ final class ArenaView: NSView {
     var listening = false
     var reducedMotion = false
     var previewTime: TimeInterval?
+    var showsTicker = true
     private var idleFrame = -1
     private let comicWords: [String: ComicWord]
     private var headline = (hit: -1, text: "MORE TOKENS!")
@@ -189,7 +190,7 @@ final class ArenaView: NSView {
             drawReaction(context, age: impactAge)
         }
         context.restoreGState()
-        drawTicker(context, impactAge: impactAge, now: now)
+        if showsTicker { drawTicker(context, impactAge: impactAge, now: now) }
         for flash in clapFlashes {
             let age = now - flash.time
             guard age >= 0, age < 0.48 else { continue }

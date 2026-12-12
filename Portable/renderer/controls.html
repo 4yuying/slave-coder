@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; frame-src 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <link rel="stylesheet" href="controls.css">
+  <title>Clap Arcade</title>
+</head>
+<body>
+  <main>
+    <h1><img src="art/icon.png" alt="">Clap Arcade</h1>
+    <section class="score" aria-label="Lifetime score">
+      <div><span>Total hits</span><strong id="hits">0</strong></div>
+      <div><span>Total play tokens</span><strong id="tokens">0</strong></div>
+    </section>
+    <section class="audio" aria-label="Microphone and trigger">
+      <div class="row"><span id="micStatus" role="status">Mic off</span><button id="mic">Enable mic</button></div>
+      <meter id="level" min="0" max="1" value="0" aria-label="Microphone input level"></meter>
+      <div id="triggerControls">
+        <div class="row">
+          <label>Trigger <select id="trigger"><option value="clap">Clap</option><option value="custom" disabled>Custom sound</option></select></label>
+          <button id="teach">Teach sound…</button>
+        </div>
+        <label class="sensitivity">Sensitivity <input id="sensitivity" type="range" min="0" max="1" step="0.01" value="1"></label>
+      </div>
+      <div id="training" hidden>
+        <div class="row"><span id="samples">Samples 0/3</span><button id="cancel">Cancel</button></div>
+        <p id="instruction" role="status">Make the same short sound three times. Pause after each one.</p>
+      </div>
+    </section>
+    <div class="placement row">
+      <label><input type="checkbox" id="visible" checked> Show pets</label>
+      <select id="size" aria-label="Pet size">
+        <option value="60">Size: 60%</option><option value="80">Size: 80%</option>
+        <option value="100">Size: 100%</option><option value="125">Size: 125%</option>
+        <option value="150">Size: 150%</option>
+      </select>
+      <select id="pet" aria-label="Pet model"><option>Codex</option><option>Claude</option><option>Antigravity</option></select>
+    </div>
+    <div class="actions row"><button id="test">⚡ Test whip</button><button id="quit">Quit</button></div>
+  </main>
+  <script type="module" src="controls.mjs"></script>
+</body>
+</html>
