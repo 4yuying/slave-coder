@@ -65,6 +65,10 @@ final class Arcade: NSObject, NSApplicationDelegate {
             UserDefaults.standard.set(NSStringFromPoint(origin), forKey: "draggedPetOrigin")
         }
         positionPanel()
+        settings.$pet.sink { [weak self] pet in
+            UserDefaults.standard.set(pet.rawValue, forKey: "petKind")
+            self?.arena.pet = pet
+        }.store(in: &subscriptions)
         settings.$isVisible.sink { [weak self] visible in
             self?.setPanelVisible(visible)
         }.store(in: &subscriptions)

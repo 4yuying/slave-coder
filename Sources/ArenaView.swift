@@ -56,6 +56,9 @@ final class ArenaView: NSView {
     ]
 
     var score = ArenaScore()
+    var pet: PetKind = .codex {
+        didSet { needsDisplay = true }
+    }
     var swing: TimeInterval?
     private var clapFlashes: [(number: Int, time: TimeInterval)] = []
     private var clapNumber = 0
@@ -147,7 +150,7 @@ final class ArenaView: NSView {
 
         drawShadow(context, x: 119, y: 229, width: 94)
         drawShadow(context, x: 406, y: 229, width: 35)
-        PixelCharacters.codex(in: context, center: CGPoint(x: 119 + recoil, y: 230 - lift),
+        PixelCharacters.mascot(pet, in: context, center: CGPoint(x: 119 + recoil, y: 230 - lift),
                               hurt: impactAge < 0.61, blinking: blinking)
         drawWhip(context, pose: pose, age: swingAge, impactAge: impactAge)
         PixelCharacters.person(in: context, center: CGPoint(x: 406, y: 229), hand: pose.hand)

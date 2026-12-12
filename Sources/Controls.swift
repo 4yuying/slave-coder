@@ -4,6 +4,7 @@ final class ArcadeSettings: ObservableObject {
     @Published var microphone: MicrophoneState = .off
     @Published var level: Double = 0
     @Published var score = ArenaScore()
+    @Published var pet = PetKind(rawValue: UserDefaults.standard.string(forKey: "petKind") ?? "") ?? .codex
     @Published var isVisible = true
     @Published var sensitivity = UserDefaults.standard.object(forKey: "clapSensitivityFast") as? Double ?? 1
 }
@@ -22,6 +23,12 @@ struct Controls: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             title
+            Picker("Desk pet", selection: $settings.pet) {
+                ForEach(PetKind.allCases) { pet in
+                    Text(pet.rawValue).tag(pet)
+                }
+            }
+            .pickerStyle(.segmented)
             scoreboard
             Divider().overlay(seam)
             audio

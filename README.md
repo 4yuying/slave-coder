@@ -1,10 +1,10 @@
 # Clap Arcade 拍手甩鞭
 
-macOS 浮動桌寵。拍一下手，右邊的橘白像素人物就會甩鞭，鞭梢碰到左邊的藍色 Codex 時，會出現漫畫特效和吉祥物的吐槽。
+macOS 浮動桌寵。拍一下手，右邊的橘白像素人物就會甩鞭，鞭梢碰到左邊的所選的桌寵時，會出現漫畫特效和吉祥物的吐槽。
 
 ![Clap Arcade 命中畫面](assets/preview.png)
 
-1. 打開 **Clap Arcade.app**。按 **Test whip** 可立即預覽。
+1. 打開 **Clap Arcade.app**。選擇 **Codex**、**Claude** 或 **Antigravity**，按 **Test whip** 可立即預覽。角色選擇會自動記住。
 2. 按 **Enable mic**，在 macOS 的提示選 **允許**，再拍手。可用 **Sensitivity** 調整靈敏度，並用下方音量條確認麥克風有收音。
 3. 用選單列的拍手圖示重開控制面板。可以暫停收音或隱藏桌寵。按住桌寵拖曳即可移動位置。
 

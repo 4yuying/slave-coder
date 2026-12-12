@@ -1,5 +1,21 @@
 import AppKit
 
+enum PetKind: String, CaseIterable, Identifiable {
+    case codex = "Codex"
+    case claude = "Claude"
+    case antigravity = "Antigravity"
+
+    var id: String { rawValue }
+
+    var colors: (top: UInt32, bottom: UInt32, highlight: UInt32, edge: UInt32, feet: UInt32) {
+        switch self {
+        case .codex: (0x06D1FC, 0x4114EB, 0xA5F6FF, 0x2679D9, 0x2612B1)
+        case .claude: (0xFFB17E, 0xBA472B, 0xFFE0BF, 0xB05337, 0x813326)
+        case .antigravity: (0x5667B0, 0x21234B, 0xC2AFFF, 0x4E4F98, 0x24203C)
+        }
+    }
+}
+
 /// Raster-style art drawn on an integer grid so it stays sharp over the desktop.
 enum PixelCharacters {
     private static let codexShape = [
@@ -81,23 +97,27 @@ enum PixelCharacters {
         "r": NSColor(hex: 0xF03337)
     ]
 
-    static func codex(in context: CGContext, center: CGPoint, hurt: Bool, blinking: Bool) {
+    static func mascot(_ kind: PetKind, in context: CGContext, center: CGPoint, hurt: Bool, blinking: Bool) {
         let pixel: CGFloat = 4
         let left = (center.x - 15 * pixel).rounded()
         let top = (center.y - CGFloat(codexShape.count) * pixel).rounded()
         let eyes = hurt ? codexHurt : (blinking ? codexBlink : codexIdle)
 
+        let colors = kind.colors
         context.saveGState()
         for (row, pattern) in codexShape.enumerated() {
             let shade = CGFloat(row) / CGFloat(codexShape.count - 1)
-            let blue = NSColor(srgbRed: 0.025 + 0.24 * shade,
-                               green: 0.82 - 0.76 * shade,
-                               blue: 0.99 - 0.08 * shade, alpha: 1)
+            func channel(_ shift: UInt32) -> CGFloat {
+                let start = CGFloat((colors.top >> shift) & 255)
+                let end = CGFloat((colors.bottom >> shift) & 255)
+                return (start + (end - start) * shade) / 255
+            }
+            let body = NSColor(srgbRed: channel(16), green: channel(8), blue: channel(0), alpha: 1)
             let palette: [Character: NSColor] = [
-                "t": blue, "b": blue, "v": blue,
-                "s": NSColor(hex: row < 3 ? 0xA5F6FF : 0x67E8FF),
-                "a": NSColor(hex: row < 7 ? 0x2679D9 : 0x2523AA),
-                "d": NSColor(hex: 0x2612B1)
+                "t": body, "b": body, "v": body,
+                "s": NSColor(hex: colors.highlight),
+                "a": NSColor(hex: row < 7 ? colors.edge : colors.feet),
+                "d": NSColor(hex: colors.feet)
             ]
             paint(row: pattern, in: context, x: left, y: top + CGFloat(row) * pixel,
                   pixel: pixel, palette: palette)
@@ -106,6 +126,22 @@ enum PixelCharacters {
         for (row, pattern) in eyes.enumerated() {
             paint(row: pattern, in: context, x: left + 5 * pixel, y: top + (6 + CGFloat(row)) * pixel,
                   pixel: facePixel, palette: ["w": NSColor(hex: 0xEDFFFF)])
+        }
+        let emblem: [String]
+        switch kind {
+        case .codex: emblem = []
+        case .claude:
+            emblem = ["..x..x..", "...xx...", ".xxxxxx.", "...xx...", "..x..x.."]
+        case .antigravity:
+            emblem = ["...bb...", "..b..g..", ".r....g.", ".rrrrgg.", "y......g"]
+        }
+        let emblemColors: [Character: NSColor] = [
+            "x": NSColor(hex: 0xFFF0D3), "b": NSColor(hex: 0x91B8FF),
+            "g": NSColor(hex: 0xA1F6CA), "r": NSColor(hex: 0xFFA4BF), "y": NSColor(hex: 0xFFED9D)
+        ]
+        for (row, pattern) in emblem.enumerated() {
+            paint(row: pattern, in: context, x: left + 12 * pixel, y: top + 4 * pixel + CGFloat(row) * 3,
+                  pixel: 3, palette: emblemColors)
         }
         context.restoreGState()
     }
