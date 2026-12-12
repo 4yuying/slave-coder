@@ -17,7 +17,7 @@
     <key>LSUIElement</key>
     <true/>
     <key>NSMicrophoneUsageDescription</key>
-    <string>Clap Arcade listens for hand claps to animate the desktop pet. Audio is processed on this Mac.</string>
+    <string>Clap Arcade listens for claps or a sound you teach it to animate the desktop pet. Audio is processed on this Mac.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
 </dict>

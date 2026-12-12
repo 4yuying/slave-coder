@@ -1,17 +1,74 @@
 import SwiftUI
 
+enum PetSize: Int, CaseIterable {
+    case small = 60, compact = 80, standard = 100, large = 125, extraLarge = 150
+
+    var scale: CGFloat { CGFloat(rawValue) / 100 }
+}
+
+enum SoundTrigger: String {
+    case clap, custom
+}
+
+enum SoundTrainingStatus: Equatable {
+    case starting
+    case listening(count: Int, retry: Bool)
+
+    var instruction: String {
+        switch self {
+        case .starting: "Starting the microphone…"
+        case .listening(_, true): "That sounded different. Repeat your first sound."
+        case .listening: "Make the same short sound three times. Pause after each one."
+        }
+    }
+}
+
 final class ArcadeSettings: ObservableObject {
+    private static let totalsKey = "lifetimeScore"
+
+    @Published var petSize = PetSize(rawValue: UserDefaults.standard.integer(forKey: "petSize")) ?? .standard
     @Published var microphone: MicrophoneState = .off
     @Published var level: Double = 0
     @Published var score = ArenaScore()
+    @Published private(set) var totals = Totals()
     @Published var pet = PetKind(rawValue: UserDefaults.standard.string(forKey: "petKind") ?? "") ?? .codex
     @Published var isVisible = true
     @Published var sensitivity = UserDefaults.standard.object(forKey: "clapSensitivityFast") as? Double ?? 1
+    @Published var trigger: SoundTrigger = .clap
+    @Published var soundProfile: SoundProfile?
+    @Published var training: SoundTrainingStatus?
+
+    init() {
+        let defaults = UserDefaults.standard
+        let savedTotals = defaults.dictionary(forKey: Self.totalsKey)
+        totals = Totals(hits: savedTotals?["hits"] as? Int ?? 0,
+                        tokens: savedTotals?["tokens"] as? Int ?? 0)
+        if let data = defaults.data(forKey: "soundTriggerProfile"),
+           let profile = try? JSONDecoder().decode(SoundProfile.self, from: data), profile.isValid {
+            soundProfile = profile
+            trigger = SoundTrigger(rawValue: defaults.string(forKey: "soundTrigger") ?? "") ?? .clap
+        }
+    }
+
+    struct Totals {
+        var hits = 0
+        var tokens = 0
+    }
+
+    func recordHit(reward: Int) {
+        let updated = Totals(hits: totals.hits + 1, tokens: totals.tokens + reward)
+        UserDefaults.standard.set(["hits": updated.hits, "tokens": updated.tokens], forKey: Self.totalsKey)
+        totals = updated
+    }
 }
 
 struct Controls: View {
+    static let width: CGFloat = 380
     @ObservedObject var settings: ArcadeSettings
     let toggleMicrophone: () -> Void
+    let selectTrigger: (SoundTrigger) -> Void
+    let teachSound: () -> Void
+    let cancelTraining: () -> Void
     let testHit: () -> Void
     let quit: () -> Void
 
@@ -46,7 +103,7 @@ struct Controls: View {
         .padding(.horizontal, 18)
         .padding(.bottom, 18)
         .padding(.top, 12)
-        .frame(width: 334)
+        .frame(width: Self.width)
         .background(Color(red: 0.065, green: 0.082, blue: 0.13))
         .preferredColorScheme(.dark)
         .tint(mint)
@@ -67,8 +124,8 @@ struct Controls: View {
 
     private var scoreboard: some View {
         HStack(spacing: 12) {
-            stat("HITS", value: settings.score.hits.formatted(), color: mint)
-            stat("PLAY TOKENS", value: settings.score.tokens.formatted(), color: amber)
+            stat("TOTAL HITS", value: settings.totals.hits.formatted(), color: mint)
+            stat("TOTAL PLAY TOKENS", value: settings.totals.tokens.formatted(), color: amber)
         }
     }
 
@@ -118,21 +175,69 @@ struct Controls: View {
                 }
             }
             .accessibilityHidden(true)
-            Slider(value: $settings.sensitivity, in: 0...1) {
-                Text("Sensitivity")
-                    .font(.system(size: 11, weight: .medium))
+            if let training = settings.training {
+                HStack {
+                    if case .listening(let count, _) = training {
+                        Text("Samples \(count)/\(SoundProfile.exampleCount)")
+                            .monospacedDigit()
+                    }
+                    Spacer()
+                    Button("Cancel", action: cancelTraining)
+                }
+                Text(training.instruction)
+                    .font(.caption)
                     .foregroundStyle(muted)
+                    .fixedSize(horizontal: false, vertical: true)
+            } else {
+                HStack {
+                    if settings.soundProfile != nil {
+                        Picker("Trigger", selection: Binding(get: { settings.trigger }, set: selectTrigger)) {
+                            Text("Clap").tag(SoundTrigger.clap)
+                            Text("Custom sound").tag(SoundTrigger.custom)
+                        }
+                        .fixedSize()
+                    } else {
+                        Text("Trigger")
+                            .foregroundStyle(muted)
+                        Text("Clap")
+                    }
+                    Spacer()
+                    Button(settings.soundProfile == nil ? "Teach sound…" : "Teach again…", action: teachSound)
+                        .disabled(settings.microphone == .denied || settings.microphone == .requesting)
+                }
+                Slider(value: $settings.sensitivity, in: 0...1) {
+                    Text("Sensitivity")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(muted)
+                }
+                .controlSize(.small)
             }
-            .controlSize(.small)
         }
     }
 
     private var placement: some View {
-        HStack {
+        HStack(spacing: 8) {
             Toggle("Show pets", isOn: $settings.isVisible)
                 .toggleStyle(.checkbox)
-                .help("Hide the overlay and pause clap detection")
-            Spacer()
+                .fixedSize(horizontal: true, vertical: false)
+                .help("Hide the overlay and pause sound detection")
+            Spacer(minLength: 0)
+            Menu {
+                ForEach(PetSize.allCases, id: \.self) { size in
+                    Button {
+                        settings.petSize = size
+                    } label: {
+                        if settings.petSize == size {
+                            Label("\(size.rawValue)%", systemImage: "checkmark")
+                        } else {
+                            Text("\(size.rawValue)%")
+                        }
+                    }
+                }
+            } label: {
+                Text("Size: \(settings.petSize.rawValue)%")
+            }
+            .fixedSize()
             Picker("Model", selection: $settings.pet) {
                 ForEach(PetKind.allCases) { pet in
                     Text(pet.rawValue).tag(pet)

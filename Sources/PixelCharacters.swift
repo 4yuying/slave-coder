@@ -66,65 +66,76 @@ enum PixelCharacters {
 
     /// Claude: the terracotta block with stubby arms and four little legs.
     private static let claudeBody = Sprite([
-        "..####################..",
-        "..####################..",
-        "..####################..",
-        "..####################..",
-        "########################",
-        "########################",
-        "########################",
-        "..####################..",
-        "..####################..",
-        "..####################..",
-        "...##..##......##..##...",
-        "...##..##......##..##..."
+        "..##########################..",
+        "..##########################..",
+        "..##########################..",
+        "..##########################..",
+        "..##########################..",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "..##########################..",
+        "..##########################..",
+        "..##########################..",
+        "..##########################..",
+        "....###..###......###..###....",
+        "....###..###......###..###....",
+        "....###..###......###..###....",
+        "....###..###......###..###...."
     ])
 
-    /// Codex: a bubbly cloud with a dripping hem.
+    /// Codex: a soft jelly blob with a stepped dome on top, short drips
+    /// underneath and a big white `> <` face. No dark outline, like the original pet.
     private static let codexBody = Sprite([
-        "...........########.........",
-        "....#####.##########.####...",
-        "...######################...",
-        "..########################..",
-        ".##########################.",
-        "############################",
-        "############################",
-        "############################",
-        "############################",
-        "############################",
-        "############################",
-        ".##########################.",
-        ".##########################.",
-        "..########################..",
-        "..####.#####.######.#####...",
-        "...##...###...####...###....",
-        "....#....#.....##.....#....."
+        "........##############........",
+        ".....####################.....",
+        "...########################...",
+        "..##########################..",
+        ".############################.",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        "##############################",
+        ".############################.",
+        ".###.####.####.####.####.###..",
+        "..##..###..###..####..###.##..",
+        "..#....#...##....##....#......"
     ])
 
     /// Antigravity: a floating arch, like a rounded capital A.
     private static let antigravityBody = Sprite([
-        "..........######..........",
-        "........##########........",
-        "......##############......",
-        ".....################.....",
-        "....##################....",
-        "...####################...",
-        "...####################...",
-        "..######################..",
-        "..######################..",
-        "..########......########..",
-        ".########........########.",
-        ".#######..........#######.",
-        ".#######..........#######.",
-        "#######............#######",
-        "#######............#######",
-        "######..............######"
+        "...........########...........",
+        ".........############.........",
+        ".......################.......",
+        "......##################......",
+        ".....####################.....",
+        "....######################....",
+        "....######################....",
+        "...########################...",
+        "...########################...",
+        "..##########################..",
+        "..##########......##########..",
+        "..#########........#########..",
+        ".#########..........#########.",
+        ".########............########.",
+        ".########............########.",
+        "########..............########",
+        "########..............########",
+        "#######................#######"
     ])
 
     private struct Style {
         let sprite: Sprite
         let pixel: CGFloat
         let outline: RGB
+        var outlined = true
         let glints: [(Int, Int)]
         let body: (Int, Int) -> RGB
     }
@@ -133,21 +144,20 @@ enum PixelCharacters {
         switch kind {
         case .claude:
             let sprite = claudeBody
-            return Style(sprite: sprite, pixel: 5, outline: RGB(0x4A1D10), glints: []) { _, row in
+            return Style(sprite: sprite, pixel: 3, outline: RGB(0x4A1D10), glints: []) { _, row in
                 RGB.ramp([0xEE9070, 0xD97757, 0xC2603F], CGFloat(row) / CGFloat(sprite.height - 1))
             }
         case .codex:
             let sprite = codexBody
-            return Style(sprite: sprite, pixel: 4, outline: RGB(0x120A55),
-                         glints: [(12, 1), (13, 1), (6, 2), (3, 5), (3, 6)]) { column, row in
-                let vertical = CGFloat(row) / CGFloat(sprite.height - 1)
-                let base = RGB.ramp([0x9DF3FF, 0x41C6FF, 0x2F7BFF, 0x3324D8, 0x2A12A8], vertical)
-                return base.mix(.white, max(0, 0.12 - CGFloat(column) * 0.006))
+            return Style(sprite: sprite, pixel: 3, outline: RGB(0x1C3CC8), outlined: false,
+                         glints: [(9, 0), (10, 0), (6, 1), (4, 2), (2, 4), (1, 5), (1, 6)]) { _, row in
+                RGB.ramp([0xE4FAFF, 0x9FE2FF, 0x4FB0FF, 0x2A78FF, 0x1E45F0, 0x2622D8, 0x2A10C0],
+                         CGFloat(row) / CGFloat(sprite.height - 1))
             }
         case .antigravity:
             let sprite = antigravityBody
-            return Style(sprite: sprite, pixel: 4.5, outline: RGB(0x161236),
-                         glints: [(10, 1), (11, 1), (8, 2)]) { column, row in
+            return Style(sprite: sprite, pixel: 3, outline: RGB(0x161236),
+                         glints: [(12, 1), (13, 1), (9, 2)]) { column, row in
                 let across = CGFloat(column) / CGFloat(sprite.width - 1)
                 let base = RGB.ramp([0x3F7BFF, 0x7A5CFF, 0xE0479E, 0xFF7A45, 0xFFC531], across)
                 return base.mix(RGB(0x161236), CGFloat(row) / CGFloat(sprite.height) * 0.28)
@@ -162,20 +172,24 @@ enum PixelCharacters {
         case .claude:
             let kRight = right.map { $0.replacingOccurrences(of: "w", with: "k") }
             let kLeft = left.map { $0.replacingOccurrences(of: "w", with: "k") }
-            if hurt { return [Face(column: 5, row: 1, art: kLeft), Face(column: 15, row: 1, art: kRight)] }
-            let eye = blinking ? ["..", "..", "kk"] : ["kk", "kk", "kk"]
-            return [Face(column: 6, row: 2, art: eye), Face(column: 16, row: 2, art: eye)]
+            if hurt { return [Face(column: 7, row: 2, art: kLeft), Face(column: 19, row: 2, art: kRight)] }
+            let eye = blinking ? ["...", "...", "...", "kkk"] : ["kkk", "kkk", "kkk", "kkk"]
+            return [Face(column: 8, row: 3, art: eye), Face(column: 19, row: 3, art: eye)]
         case .codex:
-            if hurt { return [Face(column: 7, row: 6, art: left), Face(column: 17, row: 6, art: right)] }
-            let prompt = blinking ? ["....", "....", "wwww", "....", "...."] : left
-            let cursorOn = Int(time * 2.2) % 3 != 2
-            return [Face(column: 7, row: 6, art: prompt),
-                    Face(column: 15, row: 10, art: [cursorOn ? "wwwww" : "....."])]
+            let right = ["www....", ".www...", "..www..", "...wwww", "..www..", ".www...", "www...."]
+            let left = right.map { String($0.reversed()) }
+            if blinking && !hurt {
+                let shut = [".......", ".......", ".......", "wwwwwww", ".......", ".......", "......."]
+                return [Face(column: 6, row: 7, art: shut), Face(column: 17, row: 7, art: shut)]
+            }
+            // A hit squeezes the chevrons tighter together.
+            let inset = hurt ? 1 : 0
+            return [Face(column: 6 + inset, row: 7, art: right), Face(column: 17 - inset, row: 7, art: left)]
         case .antigravity:
-            if hurt { return [Face(column: 7, row: 3, art: left), Face(column: 15, row: 3, art: right)] }
+            if hurt { return [Face(column: 8, row: 4, art: left), Face(column: 18, row: 4, art: right)] }
             let eye = blinking ? ["....", "....", "wwww", "...."] : [".ww.", "wwkk", "wwkk", ".ww."]
-            return [Face(column: 7, row: 4, art: eye), Face(column: 15, row: 4, art: eye),
-                    Face(column: 6, row: 8, art: ["cc"]), Face(column: 18, row: 8, art: ["cc"])]
+            return [Face(column: 9, row: 5, art: eye), Face(column: 17, row: 5, art: eye),
+                    Face(column: 7, row: 9, art: ["cc"]), Face(column: 21, row: 9, art: ["cc"])]
         }
     }
 
@@ -188,7 +202,7 @@ enum PixelCharacters {
         let pixel = style.pixel
         var bottom = center.y
         if kind == .antigravity {
-            bottom -= 8 + (reducedMotion ? 0 : CGFloat(sin(time * 2.6)) * 3)
+            bottom -= 6 + (reducedMotion ? 0 : CGFloat(sin(time * 2.6)) * 2.5)
         } else if !reducedMotion && !hurt && Int(time * 3).isMultiple(of: 2) {
             bottom -= 1
         }
@@ -205,8 +219,8 @@ enum PixelCharacters {
         }
 
         // Outline sits outside the silhouette so the mascot reads on any wallpaper.
-        context.setFillColor(style.outline.cg())
-        for row in -1...sprite.height {
+        context.setFillColor(style.outline.cg(style.outlined ? 1 : 0))
+        for row in -1...sprite.height where style.outlined {
             for column in -1...sprite.width where !sprite.filled(column, row) {
                 let touches = sprite.filled(column - 1, row) || sprite.filled(column + 1, row)
                     || sprite.filled(column, row - 1) || sprite.filled(column, row + 1)
@@ -252,7 +266,7 @@ enum PixelCharacters {
             // A sweat drop pops off the top-right corner.
             let drop = ["..w.", ".wbw", "wbbb", ".bb."]
             let colors: [Character: CGColor] = ["w": RGB(0xE8FBFF).cg(), "b": RGB(0x5FC8FF).cg()]
-            let origin = CGPoint(x: left + CGFloat(sprite.width) * pixel - 4, y: top - 18)
+            let origin = CGPoint(x: left + CGFloat(sprite.width) * pixel - 6, y: top - 14)
             for (row, pattern) in drop.enumerated() {
                 for (column, key) in pattern.enumerated() {
                     guard let color = colors[key] else { continue }
@@ -316,7 +330,7 @@ enum PixelCharacters {
         "O": RGB(0x8C5A3A).cg()
     ]
 
-    private static let wranglerPixel: CGFloat = 3
+    private static let wranglerPixel: CGFloat = 4
 
     /// Where the throwing shoulder sits for a wrangler standing on `center`.
     static func shoulder(center: CGPoint, lean: CGFloat) -> CGPoint {
