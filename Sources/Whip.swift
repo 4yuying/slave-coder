@@ -86,6 +86,24 @@ struct WhipPose {
         return path
     }
 
+    /// Points along the lash from the hand to the tip, for tapered drawing.
+    func samples(perCurve count: Int = 22) -> [CGPoint] {
+        func cubic(_ a: CGPoint, _ b: CGPoint, _ c: CGPoint, _ d: CGPoint, _ t: CGFloat) -> CGPoint {
+            let u = 1 - t
+            let x = u * u * u * a.x + 3 * u * u * t * b.x + 3 * u * t * t * c.x + t * t * t * d.x
+            let y = u * u * u * a.y + 3 * u * u * t * b.y + 3 * u * t * t * c.y + t * t * t * d.y
+            return CGPoint(x: x, y: y)
+        }
+        var points: [CGPoint] = []
+        for index in 0...count {
+            points.append(cubic(hand, rootControl, bendControl, bend, CGFloat(index) / CGFloat(count)))
+        }
+        for index in 1...count {
+            points.append(cubic(bend, tipControl1, tipControl2, tip, CGFloat(index) / CGFloat(count)))
+        }
+        return points
+    }
+
     private func blend(to other: WhipPose, progress: CGFloat) -> WhipPose {
         let t = min(1, max(0, progress))
         let eased = t * t * (3 - 2 * t)

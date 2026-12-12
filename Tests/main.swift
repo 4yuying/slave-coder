@@ -150,7 +150,7 @@ if CommandLine.arguments.count == 2 {
         return rep
     }
 
-    let rep = frame(at: 10.074)
+    let rep = frame(at: 10.16)
     require((rep.colorAt(x: 1, y: 1)?.alphaComponent ?? 1) < 0.05, "transparent overlay edges")
     require((rep.colorAt(x: 90 * rep.pixelsWide / 464, y: 247 * rep.pixelsHigh / 270)?.alphaComponent ?? 0) > 0.6,
             "overlay ticker is visible")

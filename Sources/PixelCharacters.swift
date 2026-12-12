@@ -6,184 +6,387 @@ enum PetKind: String, CaseIterable, Identifiable {
     case antigravity = "Antigravity"
 
     var id: String { rawValue }
+}
 
-    var colors: (top: UInt32, bottom: UInt32, highlight: UInt32, edge: UInt32, feet: UInt32) {
-        switch self {
-        case .codex: (0x06D1FC, 0x4114EB, 0xA5F6FF, 0x2679D9, 0x2612B1)
-        case .claude: (0xFFB17E, 0xBA472B, 0xFFE0BF, 0xB05337, 0x813326)
-        case .antigravity: (0x5667B0, 0x21234B, 0xC2AFFF, 0x4E4F98, 0x24203C)
-        }
+/// A plain sRGB triple that is cheap to blend per pixel.
+struct RGB {
+    var r: CGFloat, g: CGFloat, b: CGFloat
+
+    init(_ hex: UInt32) {
+        r = CGFloat((hex >> 16) & 255) / 255
+        g = CGFloat((hex >> 8) & 255) / 255
+        b = CGFloat(hex & 255) / 255
+    }
+
+    init(r: CGFloat, g: CGFloat, b: CGFloat) { self.r = r; self.g = g; self.b = b }
+
+    func mix(_ other: RGB, _ t: CGFloat) -> RGB {
+        let t = min(1, max(0, t))
+        return RGB(r: r + (other.r - r) * t, g: g + (other.g - g) * t, b: b + (other.b - b) * t)
+    }
+
+    func cg(_ alpha: CGFloat = 1) -> CGColor { CGColor(srgbRed: r, green: g, blue: b, alpha: alpha) }
+
+    static let white = RGB(0xFFFFFF)
+
+    /// Samples evenly spaced colour stops at `t` in 0...1.
+    static func ramp(_ stops: [UInt32], _ t: CGFloat) -> RGB {
+        let t = min(1, max(0, t)) * CGFloat(stops.count - 1)
+        let index = min(stops.count - 2, Int(t))
+        return RGB(stops[index]).mix(RGB(stops[index + 1]), t - CGFloat(index))
     }
 }
 
-/// Raster-style art drawn on an integer grid so it stays sharp over the desktop.
+/// A silhouette on an integer grid. Shading and outlines are derived from it,
+/// so every mascot gets the same lit-from-the-top-left pixel-art treatment.
+private struct Sprite {
+    let cells: [[Bool]]
+    let width: Int
+    let height: Int
+
+    init(_ art: [String]) {
+        cells = art.map { $0.map { $0 == "#" } }
+        height = art.count
+        width = art.map(\.count).max() ?? 0
+    }
+
+    func filled(_ column: Int, _ row: Int) -> Bool {
+        row >= 0 && row < height && column >= 0 && column < cells[row].count && cells[row][column]
+    }
+}
+
+private struct Face {
+    let column: Int
+    let row: Int
+    let art: [String]
+}
+
 enum PixelCharacters {
-    private static let codexShape = [
-        "..........aaaattaaaa............",
-        ".......aaattttttttttaaa.........",
-        ".....aatsstttttttttssta.........",
-        "....atsttttttttttttttttaa.......",
-        "...atttttttttttttttttttttaa.....",
-        "..atttttttttttttttttttttttta....",
-        ".abbbbbbbbbbbbbbbbbbbbbbbbbba...",
-        ".abbbbbbbbbbbbbbbbbbbbbbbbbba...",
-        ".abbbbbbbbbbbbbbbbbbbbbbbbbba...",
-        ".abbbbbbbbbbbbbbbbbbbbbbbbbba...",
-        ".abbbbbbbbbbbbbbbbbbbbbbbbbba...",
-        ".avvvvvvvvvvvvvvvvvvvvvvvvvva...",
-        "..avvvvvvvvvvvvvvvvvvvvvvvva....",
-        "...avvvvvvvvvvvvvvvvvvvvvva.....",
-        "....ddddddddddddddddddddd.......",
-        ".....ddd..ddd..ddd..ddd.........",
-        ".....ddd..ddd..ddd..ddd.........",
-        ".....ddd.......ddd.............."
-    ]
-    private static let codexIdle = [
-        "..w.............w..",
-        "...w...........w...",
-        "....w.........w....",
-        "...w...........w...",
-        "..w.............w.."
-    ]
-    private static let codexHurt = [
-        "ww...............ww",
-        ".ww.............ww.",
-        "..ww...........ww..",
-        ".ww.............ww.",
-        "ww...............ww"
-    ]
-    private static let codexBlink = [
-        "...................",
-        "...................",
-        "...................",
-        "wwww...........wwww",
-        "..................."
-    ]
-    private static let character = [
-        "......pppppppp.....",
-        "......pbbbbbbp.....",
-        "......pbbbbbbp.....",
-        "......pbbbbbbp.....",
-        "......prrrrryp.....",
-        ".....pppppppppp....",
-        ".....wwwwwwwww.....",
-        ".....wwwwwwwww.....",
-        ".....wwkwwwkww.....",
-        ".....wwkwwwkww.....",
-        ".....wwkwwwkww.....",
-        ".....wwwwwwwww.....",
-        "......wwwwwww......",
-        ".....rrrrrrrrr.....",
-        "....rrrrrrrrrrr....",
-        "....rrrrrrrrrrr....",
-        "....rrryyrrrrrr....",
-        "....wrryyrrrrrw....",
-        "....wrrrrrrrrrw....",
-        ".....wrrrrrrrw.....",
-        "......wwpwwp.......",
-        "......pp.ppp.......",
-        "......pp.ppp.......",
-        ".....yyy.yyy......."
-    ]
+    // MARK: Mascot silhouettes
 
-    private static let personPalette: [Character: NSColor] = [
-        "k": NSColor(hex: 0x352238),
-        "p": NSColor(hex: 0x3D4783),
-        "b": NSColor(hex: 0x5864AD),
-        "y": NSColor(hex: 0xFFD34A),
-        "w": NSColor(hex: 0xFCFFFF),
-        "s": NSColor(hex: 0xFFD1A2),
-        "o": NSColor(hex: 0xFF9829),
-        "r": NSColor(hex: 0xF03337)
-    ]
+    /// Claude: the terracotta block with stubby arms and four little legs.
+    private static let claudeBody = Sprite([
+        "..####################..",
+        "..####################..",
+        "..####################..",
+        "..####################..",
+        "########################",
+        "########################",
+        "########################",
+        "..####################..",
+        "..####################..",
+        "..####################..",
+        "...##..##......##..##...",
+        "...##..##......##..##..."
+    ])
 
-    static func mascot(_ kind: PetKind, in context: CGContext, center: CGPoint, hurt: Bool, blinking: Bool) {
-        let pixel: CGFloat = 4
-        let left = (center.x - 15 * pixel).rounded()
-        let top = (center.y - CGFloat(codexShape.count) * pixel).rounded()
-        let eyes = hurt ? codexHurt : (blinking ? codexBlink : codexIdle)
+    /// Codex: a bubbly cloud with a dripping hem.
+    private static let codexBody = Sprite([
+        "...........########.........",
+        "....#####.##########.####...",
+        "...######################...",
+        "..########################..",
+        ".##########################.",
+        "############################",
+        "############################",
+        "############################",
+        "############################",
+        "############################",
+        "############################",
+        ".##########################.",
+        ".##########################.",
+        "..########################..",
+        "..####.#####.######.#####...",
+        "...##...###...####...###....",
+        "....#....#.....##.....#....."
+    ])
 
-        let colors = kind.colors
-        context.saveGState()
-        for (row, pattern) in codexShape.enumerated() {
-            let shade = CGFloat(row) / CGFloat(codexShape.count - 1)
-            func channel(_ shift: UInt32) -> CGFloat {
-                let start = CGFloat((colors.top >> shift) & 255)
-                let end = CGFloat((colors.bottom >> shift) & 255)
-                return (start + (end - start) * shade) / 255
-            }
-            let body = NSColor(srgbRed: channel(16), green: channel(8), blue: channel(0), alpha: 1)
-            let palette: [Character: NSColor] = [
-                "t": body, "b": body, "v": body,
-                "s": NSColor(hex: colors.highlight),
-                "a": NSColor(hex: row < 7 ? colors.edge : colors.feet),
-                "d": NSColor(hex: colors.feet)
-            ]
-            paint(row: pattern, in: context, x: left, y: top + CGFloat(row) * pixel,
-                  pixel: pixel, palette: palette)
-        }
-        let facePixel: CGFloat = 4
-        for (row, pattern) in eyes.enumerated() {
-            paint(row: pattern, in: context, x: left + 5 * pixel, y: top + (6 + CGFloat(row)) * pixel,
-                  pixel: facePixel, palette: ["w": NSColor(hex: 0xEDFFFF)])
-        }
-        let emblem: [String]
+    /// Antigravity: a floating arch, like a rounded capital A.
+    private static let antigravityBody = Sprite([
+        "..........######..........",
+        "........##########........",
+        "......##############......",
+        ".....################.....",
+        "....##################....",
+        "...####################...",
+        "...####################...",
+        "..######################..",
+        "..######################..",
+        "..########......########..",
+        ".########........########.",
+        ".#######..........#######.",
+        ".#######..........#######.",
+        "#######............#######",
+        "#######............#######",
+        "######..............######"
+    ])
+
+    private struct Style {
+        let sprite: Sprite
+        let pixel: CGFloat
+        let outline: RGB
+        let glints: [(Int, Int)]
+        let body: (Int, Int) -> RGB
+    }
+
+    private static func style(_ kind: PetKind) -> Style {
         switch kind {
-        case .codex: emblem = []
         case .claude:
-            emblem = ["..x..x..", "...xx...", ".xxxxxx.", "...xx...", "..x..x.."]
+            let sprite = claudeBody
+            return Style(sprite: sprite, pixel: 5, outline: RGB(0x4A1D10), glints: []) { _, row in
+                RGB.ramp([0xEE9070, 0xD97757, 0xC2603F], CGFloat(row) / CGFloat(sprite.height - 1))
+            }
+        case .codex:
+            let sprite = codexBody
+            return Style(sprite: sprite, pixel: 4, outline: RGB(0x120A55),
+                         glints: [(12, 1), (13, 1), (6, 2), (3, 5), (3, 6)]) { column, row in
+                let vertical = CGFloat(row) / CGFloat(sprite.height - 1)
+                let base = RGB.ramp([0x9DF3FF, 0x41C6FF, 0x2F7BFF, 0x3324D8, 0x2A12A8], vertical)
+                return base.mix(.white, max(0, 0.12 - CGFloat(column) * 0.006))
+            }
         case .antigravity:
-            emblem = ["...bb...", "..b..g..", ".r....g.", ".rrrrgg.", "y......g"]
+            let sprite = antigravityBody
+            return Style(sprite: sprite, pixel: 4.5, outline: RGB(0x161236),
+                         glints: [(10, 1), (11, 1), (8, 2)]) { column, row in
+                let across = CGFloat(column) / CGFloat(sprite.width - 1)
+                let base = RGB.ramp([0x3F7BFF, 0x7A5CFF, 0xE0479E, 0xFF7A45, 0xFFC531], across)
+                return base.mix(RGB(0x161236), CGFloat(row) / CGFloat(sprite.height) * 0.28)
+            }
         }
-        let emblemColors: [Character: NSColor] = [
-            "x": NSColor(hex: 0xFFF0D3), "b": NSColor(hex: 0x91B8FF),
-            "g": NSColor(hex: 0xA1F6CA), "r": NSColor(hex: 0xFFA4BF), "y": NSColor(hex: 0xFFED9D)
+    }
+
+    private static func face(_ kind: PetKind, hurt: Bool, blinking: Bool, time: TimeInterval) -> [Face] {
+        let right = ["..ww", ".ww.", "ww..", ".ww.", "..ww"]
+        let left = ["ww..", ".ww.", "..ww", ".ww.", "ww.."]
+        switch kind {
+        case .claude:
+            let kRight = right.map { $0.replacingOccurrences(of: "w", with: "k") }
+            let kLeft = left.map { $0.replacingOccurrences(of: "w", with: "k") }
+            if hurt { return [Face(column: 5, row: 1, art: kLeft), Face(column: 15, row: 1, art: kRight)] }
+            let eye = blinking ? ["..", "..", "kk"] : ["kk", "kk", "kk"]
+            return [Face(column: 6, row: 2, art: eye), Face(column: 16, row: 2, art: eye)]
+        case .codex:
+            if hurt { return [Face(column: 7, row: 6, art: left), Face(column: 17, row: 6, art: right)] }
+            let prompt = blinking ? ["....", "....", "wwww", "....", "...."] : left
+            let cursorOn = Int(time * 2.2) % 3 != 2
+            return [Face(column: 7, row: 6, art: prompt),
+                    Face(column: 15, row: 10, art: [cursorOn ? "wwwww" : "....."])]
+        case .antigravity:
+            if hurt { return [Face(column: 7, row: 3, art: left), Face(column: 15, row: 3, art: right)] }
+            let eye = blinking ? ["....", "....", "wwww", "...."] : [".ww.", "wwkk", "wwkk", ".ww."]
+            return [Face(column: 7, row: 4, art: eye), Face(column: 15, row: 4, art: eye),
+                    Face(column: 6, row: 8, art: ["cc"]), Face(column: 18, row: 8, art: ["cc"])]
+        }
+    }
+
+    /// Draws a mascot standing on `center` (its bottom middle).
+    /// `flash` whitens the body for the impact frame; `squash` flattens it on the hit.
+    static func mascot(_ kind: PetKind, in context: CGContext, center: CGPoint, hurt: Bool, blinking: Bool,
+                       time: TimeInterval, flash: CGFloat = 0, squash: CGFloat = 0, reducedMotion: Bool = false) {
+        let style = style(kind)
+        let sprite = style.sprite
+        let pixel = style.pixel
+        var bottom = center.y
+        if kind == .antigravity {
+            bottom -= 8 + (reducedMotion ? 0 : CGFloat(sin(time * 2.6)) * 3)
+        } else if !reducedMotion && !hurt && Int(time * 3).isMultiple(of: 2) {
+            bottom -= 1
+        }
+        let left = (center.x - CGFloat(sprite.width) * pixel / 2).rounded()
+        let top = (bottom - CGFloat(sprite.height) * pixel).rounded()
+
+        context.saveGState()
+        context.translateBy(x: center.x, y: bottom)
+        context.scaleBy(x: 1 + squash, y: 1 - squash)
+        context.translateBy(x: -center.x, y: -bottom)
+
+        func cell(_ column: Int, _ row: Int) -> CGRect {
+            CGRect(x: left + CGFloat(column) * pixel, y: top + CGFloat(row) * pixel, width: pixel, height: pixel)
+        }
+
+        // Outline sits outside the silhouette so the mascot reads on any wallpaper.
+        context.setFillColor(style.outline.cg())
+        for row in -1...sprite.height {
+            for column in -1...sprite.width where !sprite.filled(column, row) {
+                let touches = sprite.filled(column - 1, row) || sprite.filled(column + 1, row)
+                    || sprite.filled(column, row - 1) || sprite.filled(column, row + 1)
+                if touches { context.fill(cell(column, row).insetBy(dx: -0.25, dy: -0.25)) }
+            }
+        }
+
+        for row in 0..<sprite.height {
+            for column in 0..<sprite.width where sprite.filled(column, row) {
+                var color = style.body(column, row)
+                if !sprite.filled(column, row - 1) { color = color.mix(.white, 0.38) }
+                else if !sprite.filled(column, row - 2) { color = color.mix(.white, 0.14) }
+                if !sprite.filled(column - 1, row) && row < sprite.height / 2 { color = color.mix(.white, 0.16) }
+                if !sprite.filled(column, row + 1) { color = color.mix(style.outline, 0.34) }
+                else if !sprite.filled(column + 1, row) { color = color.mix(style.outline, 0.22) }
+                color = color.mix(.white, flash)
+                context.setFillColor(color.cg())
+                context.fill(cell(column, row).insetBy(dx: -0.25, dy: -0.25))
+            }
+        }
+
+        context.setFillColor(RGB.white.cg(0.9 * (1 - flash)))
+        for (column, row) in style.glints { context.fill(cell(column, row)) }
+
+        let facePalette: [Character: CGColor] = [
+            "k": RGB(0x1B0F0C).cg(),
+            "w": RGB(0xF4FDFF).cg(),
+            "c": RGB(0xFF8FB8).cg(0.75)
         ]
-        for (row, pattern) in emblem.enumerated() {
-            paint(row: pattern, in: context, x: left + 12 * pixel, y: top + 4 * pixel + CGFloat(row) * 3,
-                  pixel: 3, palette: emblemColors)
+        let antigravityPupil = RGB(0x161236).cg()
+        for part in face(kind, hurt: hurt, blinking: blinking, time: reducedMotion ? 0 : time) {
+            for (row, pattern) in part.art.enumerated() {
+                for (column, key) in pattern.enumerated() {
+                    guard var color = facePalette[key] else { continue }
+                    if kind == .antigravity && key == "k" { color = antigravityPupil }
+                    context.setFillColor(color)
+                    context.fill(cell(part.column + column, part.row + row))
+                }
+            }
+        }
+
+        if hurt {
+            // A sweat drop pops off the top-right corner.
+            let drop = ["..w.", ".wbw", "wbbb", ".bb."]
+            let colors: [Character: CGColor] = ["w": RGB(0xE8FBFF).cg(), "b": RGB(0x5FC8FF).cg()]
+            let origin = CGPoint(x: left + CGFloat(sprite.width) * pixel - 4, y: top - 18)
+            for (row, pattern) in drop.enumerated() {
+                for (column, key) in pattern.enumerated() {
+                    guard let color = colors[key] else { continue }
+                    context.setFillColor(color)
+                    context.fill(CGRect(x: origin.x + CGFloat(column) * 3, y: origin.y + CGFloat(row) * 3,
+                                        width: 3, height: 3))
+                }
+            }
         }
         context.restoreGState()
     }
 
-    static func person(in context: CGContext, center: CGPoint, hand: CGPoint) {
-        let pixel: CGFloat = 3
-        let left = (center.x - 9 * pixel).rounded()
-        let top = (center.y - CGFloat(character.count) * pixel).rounded()
-        for (row, pattern) in character.enumerated() {
-            paint(row: pattern, in: context, x: left, y: top + CGFloat(row) * pixel,
-                  pixel: pixel, palette: personPalette)
-        }
+    // MARK: Whip wrangler
 
-        let shoulder = CGPoint(x: center.x - 12, y: top + 47)
-        let elbow = CGPoint(x: (shoulder.x + hand.x) / 2 + 1, y: (shoulder.y + hand.y) / 2 + 3)
-        strokeArm(context, from: shoulder, through: elbow, to: hand)
-        paint(row: "ww", in: context, x: hand.x - 3, y: hand.y - 3, pixel: pixel, palette: personPalette)
-        paint(row: "ws", in: context, x: hand.x - 3, y: hand.y, pixel: pixel, palette: personPalette)
+    private static let wrangler = [
+        "......KKKKKKK.......",
+        ".....KHHHHHHHK......",
+        ".....KHhhhhhhK......",
+        ".....KbbbbbbbK......",
+        "..KKKKhhhhhhhKKKK...",
+        ".KHHHHHHHHHHHHHHHK..",
+        "..KKKKKKKKKKKKKKK...",
+        "....KsssssccccK.....",
+        "...KKKssssscccK.....",
+        "..KsseSsssSccK......",
+        "..KsssssssSSSK......",
+        "...KsmmsssSSK.......",
+        "....KKssssKK........",
+        "...KwwRrrrrrK.......",
+        "..KlwwrrrrrRRK......",
+        ".KslrrrrrrrRRK......",
+        ".KsKlrryrrrRRK......",
+        "..KKlrrrrrrRRK......",
+        "...KyyyyYyyyyK......",
+        "...KpppPppppPK......",
+        "...KPppKKpppPK......",
+        "...KppK..KppPK......",
+        "..KoooK..KoooK......",
+        ".KoOooK.KoOooK......",
+        ".KKKKKK.KKKKKK......"
+    ]
+
+    private static let wranglerPalette: [Character: CGColor] = [
+        "K": RGB(0x1A1224).cg(),
+        "H": RGB(0xB8743E).cg(),
+        "h": RGB(0x8A5230).cg(),
+        "b": RGB(0xF03A3F).cg(),
+        "s": RGB(0xF7C58F).cg(),
+        "S": RGB(0xD9915C).cg(),
+        "e": RGB(0x1A1224).cg(),
+        "m": RGB(0xB5543F).cg(),
+        "w": RGB(0xFCFFFF).cg(),
+        "r": RGB(0xE8333A).cg(),
+        "R": RGB(0xA31C2C).cg(),
+        "l": RGB(0xFF7A66).cg(),
+        "y": RGB(0xFFD34A).cg(),
+        "Y": RGB(0xFFF4B8).cg(),
+        "p": RGB(0x2E3A7A).cg(),
+        "P": RGB(0x4A5BB2).cg(),
+        "o": RGB(0x5A3322).cg(),
+        "O": RGB(0x8C5A3A).cg()
+    ]
+
+    private static let wranglerPixel: CGFloat = 3
+
+    /// Where the throwing shoulder sits for a wrangler standing on `center`.
+    static func shoulder(center: CGPoint, lean: CGFloat) -> CGPoint {
+        let pixel = wranglerPixel
+        let left = (center.x - 9 * pixel).rounded()
+        let top = (center.y - CGFloat(wrangler.count) * pixel).rounded()
+        let local = CGPoint(x: left + 10.5 * pixel, y: top + 14 * pixel)
+        let dx = local.x - center.x
+        let dy = local.y - center.y
+        return CGPoint(x: center.x + dx * cos(lean) - dy * sin(lean),
+                       y: center.y + dx * sin(lean) + dy * cos(lean))
     }
 
-    private static func strokeArm(_ context: CGContext, from shoulder: CGPoint, through elbow: CGPoint, to hand: CGPoint) {
-        // Small square clusters give the moving sleeve the same hard edges as the sprite.
-        for (from, to) in [(shoulder, elbow), (elbow, hand)] {
-            let steps = max(1, Int(hypot(to.x - from.x, to.y - from.y) / 2))
-            for index in 0...steps {
-                let t = CGFloat(index) / CGFloat(steps)
-                let x = (from.x + (to.x - from.x) * t).rounded()
-                let y = (from.y + (to.y - from.y) * t).rounded()
-                context.setFillColor(NSColor(hex: 0xF03337).cgColor)
-                context.fill(CGRect(x: x - 3, y: y - 3, width: 7, height: 7))
-                context.setFillColor(NSColor(hex: 0xFA4A42).cgColor)
-                context.fill(CGRect(x: x - 2, y: y - 2, width: 4, height: 3))
+    /// Draws the wrangler's body and throwing arm. Call `fist` after the whip handle.
+    static func person(in context: CGContext, center: CGPoint, hand: CGPoint, lean: CGFloat) {
+        let pixel = wranglerPixel
+        let left = (center.x - 9 * pixel).rounded()
+        let top = (center.y - CGFloat(wrangler.count) * pixel).rounded()
+        context.saveGState()
+        context.translateBy(x: center.x, y: center.y)
+        context.rotate(by: lean)
+        context.translateBy(x: -center.x, y: -center.y)
+        for (row, pattern) in wrangler.enumerated() {
+            for (column, key) in pattern.enumerated() {
+                guard let color = wranglerPalette[key] else { continue }
+                context.setFillColor(color)
+                context.fill(CGRect(x: left + CGFloat(column) * pixel, y: top + CGFloat(row) * pixel,
+                                    width: pixel, height: pixel).insetBy(dx: -0.2, dy: -0.2))
             }
         }
+        context.restoreGState()
+
+        let shoulder = shoulder(center: center, lean: lean)
+        let reach = hypot(hand.x - shoulder.x, hand.y - shoulder.y)
+        let bend = max(0, 26 - reach) * 0.45 + 4
+        let mid = CGPoint(x: (shoulder.x + hand.x) / 2, y: (shoulder.y + hand.y) / 2)
+        let normal = reach > 0.1
+            ? CGPoint(x: -(hand.y - shoulder.y) / reach, y: (hand.x - shoulder.x) / reach) : .zero
+        let elbow = CGPoint(x: mid.x - normal.x * bend, y: mid.y - normal.y * bend)
+        let arm = CGMutablePath()
+        arm.move(to: shoulder)
+        arm.addLine(to: elbow)
+        arm.addLine(to: hand)
+        context.saveGState()
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        for (width, hex) in [(9.0, 0x1A1224), (6.5, 0xE8333A)] as [(CGFloat, UInt32)] {
+            context.setStrokeColor(RGB(hex).cg())
+            context.setLineWidth(width)
+            context.addPath(arm)
+            context.strokePath()
+        }
+        let shine = CGMutablePath()
+        shine.move(to: CGPoint(x: shoulder.x - 1, y: shoulder.y - 2))
+        shine.addLine(to: CGPoint(x: elbow.x - 1, y: elbow.y - 2))
+        context.setStrokeColor(RGB(0xFF7A66).cg())
+        context.setLineWidth(2)
+        context.addPath(shine)
+        context.strokePath()
+        context.restoreGState()
     }
 
-    private static func paint(row: String, in context: CGContext, x: CGFloat, y: CGFloat,
-                              pixel: CGFloat, palette: [Character: NSColor]) {
-        for (column, key) in row.enumerated() {
-            guard let color = palette[key] else { continue }
-            context.setFillColor(color.cgColor)
-            context.fill(CGRect(x: x + CGFloat(column) * pixel, y: y, width: pixel, height: pixel))
-        }
+    static func fist(in context: CGContext, at hand: CGPoint) {
+        let box = CGRect(x: hand.x - 4.5, y: hand.y - 4.5, width: 9, height: 9).integral
+        context.setFillColor(RGB(0x1A1224).cg())
+        context.fill(box.insetBy(dx: -1, dy: -1))
+        context.setFillColor(RGB(0xF7C58F).cg())
+        context.fill(box)
+        context.setFillColor(RGB(0xD9915C).cg())
+        context.fill(CGRect(x: box.minX, y: box.maxY - 3, width: box.width, height: 3))
+        context.fill(CGRect(x: box.midX - 0.5, y: box.minY + 2, width: 1, height: 4))
     }
 }

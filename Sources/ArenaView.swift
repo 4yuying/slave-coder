@@ -66,11 +66,16 @@ final class ArenaView: NSView {
     var reducedMotion = false
     var previewTime: TimeInterval?
     private var idleFrame = -1
-    private let comicPaths: [String: CGPath]
+    private let comicWords: [String: ComicWord]
+    private var headline = (hit: -1, text: "MORE TOKENS.")
+
+    /// Banner shouted on each hit; "MORE TOKENS." stays the most common.
+    static let headlines = ["MORE TOKENS.", "MORE TOKENS.", "GO WORK.", "NO MISTAKE."]
+    private static let impacts = ["CRACK!", "WHAM!", "BONK!", "POW!"]
 
     init() {
-        let headlines = ["MORE TOKENS.", "CRACK!", "WHAM!", "BONK!"]
-        comicPaths = Dictionary(uniqueKeysWithValues: headlines.map { ($0, Self.comicPath($0)) })
+        let words = Set(Self.headlines + Self.impacts)
+        comicWords = Dictionary(uniqueKeysWithValues: words.map { ($0, ComicWord($0)) })
         super.init(frame: CGRect(origin: .zero, size: Self.stage))
         setAccessibilityElement(true)
         setAccessibilityRole(.staticText)
@@ -143,23 +148,37 @@ final class ArenaView: NSView {
         let impact = impactAge >= 0 && impactAge < 2.24
         let pose = WhipPose.at(age: swingAge, contactDelay: ArenaScore.impactDelay,
                                reducedMotion: reducedMotion)
-        let recoil: CGFloat = !reducedMotion && impactAge < 0.45
+        let motion = !reducedMotion
+        let fresh = impactAge >= 0
+        let recoil: CGFloat = motion && fresh && impactAge < 0.45
             ? -11 * exp(-impactAge * 10) * cos(impactAge * 23) : 0
-        let lift: CGFloat = !reducedMotion && impactAge < 0.34 ? sin(impactAge / 0.34 * .pi) * 8 : 0
-        let blinking = !reducedMotion && Int(now * 6) % 24 == 19
+        let lift: CGFloat = motion && fresh && impactAge < 0.34 ? sin(impactAge / 0.34 * .pi) * 8 : 0
+        let squash: CGFloat = motion && fresh && impactAge < 0.5
+            ? 0.17 * exp(-impactAge * 8) * cos(impactAge * 26) : 0
+        let flash: CGFloat = fresh && impactAge < 0.09 ? 0.8 * (1 - unit(impactAge / 0.09)) : 0
+        let blinking = motion && Int(now * 6) % 24 == 19
 
-        drawShadow(context, x: 119, y: 229, width: 94)
-        drawShadow(context, x: 406, y: 229, width: 35)
+        context.saveGState()
+        if motion && fresh && impactAge < 0.22 {
+            let fade = 1 - impactAge / 0.22
+            context.translateBy(x: sin(impactAge * 95) * 3.5 * fade, y: cos(impactAge * 71) * 2.5 * fade)
+        }
+        drawShadow(context, x: 119, y: 229, width: pet == .antigravity ? 74 : 108)
+        drawShadow(context, x: 402, y: 229, width: 50)
         PixelCharacters.mascot(pet, in: context, center: CGPoint(x: 119 + recoil, y: 230 - lift),
-                              hurt: impactAge < 0.61, blinking: blinking)
+                               hurt: fresh && impactAge < 0.61, blinking: blinking, time: now,
+                               flash: flash, squash: squash, reducedMotion: reducedMotion)
         drawWhip(context, pose: pose, age: swingAge, impactAge: impactAge)
-        PixelCharacters.person(in: context, center: CGPoint(x: 406, y: 229), hand: pose.hand)
+        PixelCharacters.person(in: context, center: CGPoint(x: 406, y: 229), hand: pose.hand,
+                               lean: leanAngle(age: swingAge))
         drawHandle(context, pose: pose)
+        PixelCharacters.fist(in: context, at: pose.hand)
 
         if impact {
-            if !reducedMotion { drawBurst(context, age: impactAge) }
+            if motion { drawBurst(context, age: impactAge) }
             drawReaction(context, age: impactAge)
         }
+        context.restoreGState()
         drawTicker(context, impactAge: impactAge)
         for flash in clapFlashes {
             let age = now - flash.time
@@ -176,22 +195,31 @@ final class ArenaView: NSView {
         }
     }
 
+    /// The wrangler rocks back on the wind-up and lunges into the crack.
+    private func leanAngle(age: TimeInterval) -> CGFloat {
+        let contact = ArenaScore.impactDelay
+        guard !reducedMotion, age >= 0, age < contact + 0.6 else { return 0 }
+        if age <= contact * 0.6 { return 0.09 * sin(age / (contact * 0.6) * .pi / 2) }
+        if age <= contact { return 0.09 - 0.22 * ((age - contact * 0.6) / (contact * 0.4)) }
+        let t = (age - contact) / 0.6
+        return -0.13 * (1 - t * t * (3 - 2 * t))
+    }
+
     private func drawShadow(_ context: CGContext, x: CGFloat, y: CGFloat, width: CGFloat) {
-        context.setFillColor(NSColor.black.withAlphaComponent(0.23).cgColor)
-        context.fillEllipse(in: CGRect(x: x - width / 2, y: y - 5, width: width, height: 9))
+        context.setFillColor(NSColor.black.withAlphaComponent(0.16).cgColor)
+        context.fillEllipse(in: CGRect(x: x - width / 2 - 6, y: y - 6, width: width + 12, height: 12))
+        context.setFillColor(NSColor.black.withAlphaComponent(0.22).cgColor)
+        context.fillEllipse(in: CGRect(x: x - width / 2, y: y - 4, width: width, height: 8))
     }
 
     private func drawWhip(_ context: CGContext, pose: WhipPose, age: TimeInterval, impactAge: TimeInterval) {
-        let isActive = age <= ArenaScore.impactDelay + 0.51
-        let leather = NSColor(hex: isActive ? 0xE89939 : 0xD38A42)
-        let highlight = NSColor(hex: 0xFFE1A8)
-        let path = pose.path()
-
+        let contact = ArenaScore.impactDelay
+        let isActive = age <= contact + 0.51
         context.saveGState()
         context.setLineCap(.round)
         context.setLineJoin(.round)
 
-        let windup = age / ArenaScore.impactDelay
+        let windup = age / contact
         if !reducedMotion && windup > 0.25 && windup < 0.83 {
             let alpha = sin((windup - 0.25) / 0.58 * .pi)
             context.setShadow(offset: .zero, blur: 7, color: ice.withAlphaComponent(alpha * 0.7).cgColor)
@@ -205,6 +233,15 @@ final class ArenaView: NSView {
             context.setShadow(offset: .zero, blur: 0, color: nil)
         }
 
+        // Ghost lashes trail the fast part of the throw.
+        if !reducedMotion && age > contact * 0.45 && age < contact + 0.1 {
+            for (index, lag) in [0.014, 0.028, 0.042].enumerated() {
+                let ghost = WhipPose.at(age: age - lag, contactDelay: contact, reducedMotion: false)
+                line(context, ghost.path(), color: ice.withAlphaComponent(0.34 - CGFloat(index) * 0.1),
+                     width: 3.2 - CGFloat(index) * 0.8)
+            }
+        }
+
         if !reducedMotion && impactAge >= 0 && impactAge < 0.24 {
             let alpha = 1 - unit(impactAge / 0.24)
             let streak = CGMutablePath()
@@ -216,76 +253,152 @@ final class ArenaView: NSView {
             context.setShadow(offset: .zero, blur: 0, color: nil)
         }
 
-        if isActive {
-            context.setShadow(offset: .zero, blur: 8, color: gold.withAlphaComponent(0.62).cgColor)
+        // Tapered, braided leather from the handle to the cracker.
+        let points = pose.samples()
+        let count = points.count
+        func width(_ index: Int) -> CGFloat { 5.4 - 4.2 * CGFloat(index) / CGFloat(count - 1) }
+        func segment(_ index: Int, _ shift: CGPoint = .zero) -> CGPath {
+            let path = CGMutablePath()
+            path.move(to: CGPoint(x: points[index].x + shift.x, y: points[index].y + shift.y))
+            path.addLine(to: CGPoint(x: points[index + 1].x + shift.x, y: points[index + 1].y + shift.y))
+            return path
         }
-        line(context, path, color: NSColor(hex: 0x3C201B, alpha: 0.8), width: 4.5)
+        if isActive {
+            context.setShadow(offset: .zero, blur: 9, color: gold.withAlphaComponent(0.55).cgColor)
+        }
+        for index in 0..<(count - 1) {
+            line(context, segment(index), color: NSColor(hex: 0x2A140E), width: width(index) + 2.4)
+        }
         context.setShadow(offset: .zero, blur: 0, color: nil)
-        line(context, path, color: leather, width: isActive ? 2.8 : 2)
-        let tip = CGMutablePath()
-        let approach = CGPoint(x: pose.tip.x + (pose.tipControl2.x - pose.tip.x) * 0.14,
-                               y: pose.tip.y + (pose.tipControl2.y - pose.tip.y) * 0.14)
-        tip.move(to: approach)
-        tip.addLine(to: pose.tip)
-        line(context, tip, color: isActive ? ice : highlight, width: isActive ? 2.4 : 1.4)
+        let leather = NSColor(hex: isActive ? 0xE39046 : 0xC9773A)
+        let braid = NSColor(hex: isActive ? 0xA85A2A : 0x8E4B24)
+        for index in 0..<(count - 1) {
+            line(context, segment(index), color: index % 3 == 2 ? braid : leather, width: width(index))
+        }
+        let shine = NSColor(hex: 0xFFD9A0, alpha: 0.7)
+        for index in stride(from: 0, to: count - 6, by: 3) {
+            line(context, segment(index, CGPoint(x: -0.6, y: -0.9)), color: shine, width: max(0.8, width(index) * 0.32))
+        }
+
+        // The frayed cracker at the very tip.
+        let tip = points[count - 1]
+        let before = points[count - 3]
+        let heading = atan2(tip.y - before.y, tip.x - before.x)
+        for spread: CGFloat in [-0.55, -0.15, 0.3, 0.65] {
+            let tuft = CGMutablePath()
+            tuft.move(to: tip)
+            tuft.addLine(to: CGPoint(x: tip.x + cos(heading + spread) * 6.5, y: tip.y + sin(heading + spread) * 6.5))
+            line(context, tuft, color: isActive ? ice : NSColor(hex: 0xF3E6CF), width: 1.3)
+        }
         context.restoreGState()
     }
 
     private func drawHandle(_ context: CGContext, pose: WhipPose) {
-        let grip = CGMutablePath()
         let angle = atan2(pose.rootControl.y - pose.hand.y, pose.rootControl.x - pose.hand.x)
-        grip.move(to: CGPoint(x: pose.hand.x - cos(angle) * 4, y: pose.hand.y - sin(angle) * 4))
-        grip.addLine(to: CGPoint(x: pose.hand.x + cos(angle) * 9, y: pose.hand.y + sin(angle) * 9))
+        let direction = CGPoint(x: cos(angle), y: sin(angle))
+        func along(_ distance: CGFloat) -> CGPoint {
+            CGPoint(x: pose.hand.x + direction.x * distance, y: pose.hand.y + direction.y * distance)
+        }
+        let grip = CGMutablePath()
+        grip.move(to: along(-10))
+        grip.addLine(to: along(9))
         context.saveGState()
-        context.setLineCap(.square)
-        line(context, grip, color: NSColor(hex: 0x3D2427), width: 4)
-        line(context, grip, color: NSColor(hex: 0xB96533), width: 2)
+        context.setLineCap(.round)
+        line(context, grip, color: NSColor(hex: 0x1A1224), width: 8)
+        line(context, grip, color: NSColor(hex: 0x6B3A22), width: 5.4)
+        for distance: CGFloat in [-7, 7] {
+            let band = CGMutablePath()
+            band.move(to: along(distance - 1))
+            band.addLine(to: along(distance + 1))
+            line(context, band, color: gold, width: 5.4)
+        }
+        let knob = along(-12)
+        context.setFillColor(NSColor(hex: 0x1A1224).cgColor)
+        context.fillEllipse(in: CGRect(x: knob.x - 4.5, y: knob.y - 4.5, width: 9, height: 9))
+        context.setFillColor(gold.cgColor)
+        context.fillEllipse(in: CGRect(x: knob.x - 3, y: knob.y - 3, width: 6, height: 6))
+        context.setFillColor(NSColor(hex: 0xFFF6C8).cgColor)
+        context.fill(CGRect(x: knob.x - 2, y: knob.y - 2, width: 2, height: 2))
         context.restoreGState()
     }
 
     private func drawBurst(_ context: CGContext, age: TimeInterval) {
-        guard age < 0.88 else { return }
+        guard age < 1.0 else { return }
         let origin = WhipPose.contact.tip
         let progress = powerOut(unit(age / 0.64), power: 2.5)
         let opacity = 1 - unit((age - 0.14) / 0.74)
         let palette = [gold, ice, cyan, NSColor(hex: 0x6A70FF), coral]
+        let spin = CGFloat(score.hits % 7) * 0.45
 
-        if age < 0.32 {
-            let ringAlpha = 1 - unit(age / 0.32)
-            let ring = 14 + progress * 70
-            context.setStrokeColor(gold.withAlphaComponent(ringAlpha * 0.7).cgColor)
-            context.setLineWidth(2)
-            context.strokeEllipse(in: CGRect(x: origin.x - ring, y: origin.y - ring, width: ring * 2, height: ring * 2))
-            let flash = CGMutablePath()
-            for point in 0..<16 {
-                let angle = CGFloat(point) * .pi / 8 - .pi / 2
-                let radius: CGFloat = point.isMultiple(of: 2) ? 27 : 6
-                let vertex = CGPoint(x: origin.x + cos(angle) * radius, y: origin.y + sin(angle) * radius)
-                if point == 0 { flash.move(to: vertex) } else { flash.addLine(to: vertex) }
-            }
-            flash.closeSubpath()
-            if age < 0.19 {
-                context.setFillColor(ice.withAlphaComponent(1 - unit(age / 0.19)).cgColor)
-                context.addPath(flash)
-                context.fillPath()
-                rect(context, origin.x - 3, origin.y - 3, 6, 6, gold)
-            }
-            for ray in 0..<9 {
-                let angle = CGFloat(ray) * .pi * 2 / 9 + 0.2
-                let start = 11 + progress * 39
-                let end = start + (ray.isMultiple(of: 2) ? 34 : 18) * ringAlpha
+        // Blinding pop at the moment of contact.
+        if age < 0.08 {
+            let t = age / 0.08
+            let radius = 18 + t * 26
+            context.setFillColor(NSColor.white.withAlphaComponent(0.85 * (1 - t)).cgColor)
+            context.fillEllipse(in: CGRect(x: origin.x - radius, y: origin.y - radius, width: radius * 2, height: radius * 2))
+        }
+
+        // Comic starburst behind the impact word.
+        if age < 0.34 {
+            let grow = age < 0.05 ? powerOut(age / 0.05, power: 2) : 1 - powerOut(unit((age - 0.2) / 0.14), power: 2)
+            func star(outer: CGFloat, inner: CGFloat) -> CGPath {
                 let path = CGMutablePath()
-                path.move(to: CGPoint(x: origin.x + cos(angle) * start, y: origin.y + sin(angle) * start))
-                path.addLine(to: CGPoint(x: origin.x + cos(angle) * end, y: origin.y + sin(angle) * end))
-                line(context, path, color: palette[ray % 3].withAlphaComponent(ringAlpha), width: ray.isMultiple(of: 2) ? 2.5 : 1.5)
+                for point in 0..<28 {
+                    let angle = CGFloat(point) * .pi / 14 + spin
+                    let jag: CGFloat = point % 4 == 0 ? 1.25 : (point % 4 == 2 ? 0.92 : 1)
+                    let radius = (point.isMultiple(of: 2) ? outer * jag : inner) * grow
+                    let vertex = CGPoint(x: origin.x + cos(angle) * radius, y: origin.y + sin(angle) * radius * 0.86)
+                    if point == 0 { path.move(to: vertex) } else { path.addLine(to: vertex) }
+                }
+                path.closeSubpath()
+                return path
+            }
+            let outer = star(outer: 46, inner: 25)
+            context.setFillColor(coral.cgColor)
+            context.addPath(outer)
+            context.fillPath()
+            context.setFillColor(gold.cgColor)
+            context.addPath(star(outer: 38, inner: 20))
+            context.fillPath()
+            context.setFillColor(NSColor(hex: 0xFFFBE6).cgColor)
+            context.addPath(star(outer: 20, inner: 10))
+            context.fillPath()
+            line(context, outer, color: NSColor(hex: 0x3A0A0E), width: 1.5)
+        }
+
+        // Double shockwave.
+        if age < 0.42 {
+            let t = powerOut(unit(age / 0.42), power: 2.2)
+            for (index, color) in [ice, cyan].enumerated() {
+                let radius = (index == 0 ? 16 : 8) + t * (index == 0 ? 88 : 62)
+                context.setStrokeColor(color.withAlphaComponent((1 - t) * 0.85).cgColor)
+                context.setLineWidth(3.5 * (1 - t) + 0.5)
+                context.strokeEllipse(in: CGRect(x: origin.x - radius, y: origin.y - radius * 0.72,
+                                                 width: radius * 2, height: radius * 1.44))
             }
         }
 
-        for particle in 0..<28 {
+        // Action lines.
+        if age < 0.3 {
+            let fade = 1 - unit(age / 0.3)
+            for ray in 0..<14 {
+                let angle = CGFloat(ray) * .pi * 2 / 14 + spin * 0.5 + 0.1
+                let start = 30 + progress * 34
+                let end = start + (ray.isMultiple(of: 2) ? 38 : 22) * fade
+                let path = CGMutablePath()
+                path.move(to: CGPoint(x: origin.x + cos(angle) * start, y: origin.y + sin(angle) * start))
+                path.addLine(to: CGPoint(x: origin.x + cos(angle) * end, y: origin.y + sin(angle) * end))
+                line(context, path, color: palette[ray % 3].withAlphaComponent(fade),
+                     width: ray.isMultiple(of: 2) ? 2.6 : 1.4)
+            }
+        }
+
+        // Pixel debris with gravity.
+        for particle in 0..<30 {
             let angle = CGFloat(particle) * 2.39996 + CGFloat(score.hits % 6) * 0.11
             let range = CGFloat(22 + (particle * 31) % 109)
             let x = origin.x + cos(angle) * range * progress
-            let y = origin.y + sin(angle) * range * progress + progress * progress * 27
+            let y = origin.y + sin(angle) * range * progress + progress * progress * 34
             let size = CGFloat(2 + (particle * 3) % 5)
             let color = palette[particle % palette.count].withAlphaComponent(opacity)
             rect(context, x.rounded(), y.rounded(), size, size, color)
@@ -294,25 +407,56 @@ final class ArenaView: NSView {
                 rect(context, x.rounded() + 1, y.rounded() - size, 1, size * 3, color)
             }
         }
-        if age < 0.10 {
-            rect(context, origin.x - 4, origin.y - 4, 9, 9, ice.withAlphaComponent(1 - unit(age / 0.10)))
+
+        // Spinning token coins pop out of the pet.
+        for coin in 0..<6 {
+            let launch = -0.55 - CGFloat(coin) * 0.36 - CGFloat(score.hits % 3) * 0.05
+            let speed = CGFloat(170 + (coin * 37) % 70)
+            let t = CGFloat(age)
+            let x = origin.x - 20 + cos(launch) * speed * t
+            let y = origin.y + sin(launch) * speed * t + 330 * t * t
+            let alpha = 1 - unit((age - 0.62) / 0.3)
+            guard alpha > 0 else { continue }
+            let turn = abs(cos(t * 15 + CGFloat(coin)))
+            let width = 2 + 8 * turn
+            let face = CGRect(x: x - width / 2, y: y - 5, width: width, height: 10)
+            context.setFillColor(NSColor(hex: 0x6B4300, alpha: alpha).cgColor)
+            context.fillEllipse(in: face.insetBy(dx: -1.2, dy: -1.2))
+            context.setFillColor(gold.withAlphaComponent(alpha).cgColor)
+            context.fillEllipse(in: face)
+            if turn > 0.45 {
+                context.setFillColor(NSColor(hex: 0xC98A00, alpha: alpha).cgColor)
+                context.fill(CGRect(x: x - 0.75, y: y - 3, width: 1.5, height: 6))
+                context.fill(CGRect(x: x - 2.5 * turn, y: y - 3, width: 5 * turn, height: 1.5))
+                context.setFillColor(NSColor(hex: 0xFFFBE0, alpha: alpha).cgColor)
+                context.fill(CGRect(x: face.minX + 1.5, y: y - 3, width: 1.2, height: 2.5))
+            }
         }
     }
 
     private func drawReaction(_ context: CGContext, age: TimeInterval) {
-        if age < 1.28 {
-            let alpha = 1 - unit((age - 0.84) / 0.44)
-            let enter = reducedMotion ? 1 : 0.84 + powerOut(unit(age / 0.14), power: 3) * 0.16
-            let drift = reducedMotion ? 0 : (1 - enter) * 35
-            lettering(context, "MORE TOKENS.", x: 231, y: 75 + drift, size: 43 * enter,
-                      angle: -0.081, fill: ice, keyline: coral, alpha: alpha)
+        if headline.hit != score.hits {
+            headline = (score.hits, Self.headlines.randomElement() ?? "MORE TOKENS.")
         }
-        if age < 0.83 {
-            let alpha = 1 - unit((age - 0.51) / 0.32)
-            let word = score.combo >= 3 ? "WHAM!" : (score.hits.isMultiple(of: 4) ? "BONK!" : "CRACK!")
-            let enter = reducedMotion ? 1 : 0.78 + powerOut(unit(age / 0.095), power: 3) * 0.22
-            lettering(context, word, x: 272, y: 154, size: 44 * enter,
-                      angle: -0.20, fill: gold, keyline: NSColor(hex: 0x4A3200), alpha: alpha)
+        if age < 1.32 {
+            let alpha = 1 - unit((age - 0.88) / 0.44)
+            let enter = reducedMotion ? 1 : 0.9 + powerOut(unit(age / 0.16), power: 3) * 0.1
+            let drift = reducedMotion ? 0 : (1 - powerOut(unit(age / 0.2), power: 3)) * 22
+            let key: UInt32 = switch headline.text {
+            case "GO WORK.": 0x1F5BFF
+            case "NO MISTAKE.": 0x7A2BF0
+            default: 0xFF2327
+            }
+            lettering(context, headline.text, x: 231, y: 75 + drift, size: 43 * enter, angle: -0.081,
+                      fill: (0xFFFFFF, 0xC9E4FF), keyline: key, age: age, alpha: alpha)
+        }
+        if age < 0.86 {
+            let alpha = 1 - unit((age - 0.53) / 0.33)
+            let word = score.combo >= 3 ? "WHAM!"
+                : (score.hits.isMultiple(of: 4) ? "BONK!" : (score.hits.isMultiple(of: 5) ? "POW!" : "CRACK!"))
+            let enter = reducedMotion ? 1 : 0.8 + powerOut(unit(age / 0.1), power: 3) * 0.2
+            lettering(context, word, x: 272, y: 154, size: 44 * enter, angle: -0.2,
+                      fill: (0xFFF47A, 0xFFA51F), keyline: 0x4A2600, age: age, alpha: alpha)
         }
         if age >= 0.06 {
             let alpha = 1 - unit((age - 1.83) / 0.41)
@@ -323,23 +467,41 @@ final class ArenaView: NSView {
             ]
             let label = NSAttributedString(string: text, attributes: attributes)
             let width = ceil(label.size().width) + 21
+            let pop = reducedMotion ? 1 : 0.85 + powerOut(unit((age - 0.06) / 0.12), power: 3) * 0.15
             let x: CGFloat = 27
-            let y: CGFloat = 125
+            let y: CGFloat = 116
+            let bubble = CGRect(x: x, y: y, width: width, height: 25)
+            let tailX = min(x + width - 17, 120)
+            let shape = CGMutablePath()
+            shape.addRoundedRect(in: bubble, cornerWidth: 6, cornerHeight: 6)
+            let tail = CGMutablePath()
+            tail.move(to: CGPoint(x: tailX - 9, y: y + 24))
+            tail.addLine(to: CGPoint(x: tailX + 4, y: y + 24))
+            tail.addLine(to: CGPoint(x: tailX + 6, y: y + 34))
+            tail.closeSubpath()
             context.saveGState()
             context.setAlpha(alpha)
-            context.setShadow(offset: CGSize(width: 0, height: 2), blur: 9, color: NSColor.black.withAlphaComponent(0.55).cgColor)
-            rounded(context, CGRect(x: x, y: y, width: width, height: 25), radius: 4, fill: ice)
+            context.translateBy(x: tailX, y: y + 34)
+            context.scaleBy(x: pop, y: pop)
+            context.translateBy(x: -tailX, y: -(y + 34))
+            context.setShadow(offset: CGSize(width: 0, height: 3), blur: 9,
+                              color: NSColor.black.withAlphaComponent(0.55).cgColor)
+            for path in [shape, tail] as [CGPath] {
+                context.setFillColor(navy.cgColor)
+                context.addPath(path)
+                context.setLineWidth(4)
+                context.setStrokeColor(navy.cgColor)
+                context.drawPath(using: .fillStroke)
+            }
             context.setShadow(offset: .zero, blur: 0, color: nil)
-            let tail = CGMutablePath()
-            let tailX = min(x + width - 17, 120)
-            tail.move(to: CGPoint(x: tailX - 9, y: y + 23))
-            tail.addLine(to: CGPoint(x: tailX + 4, y: y + 23))
-            tail.addLine(to: CGPoint(x: tailX + 5, y: y + 32))
-            tail.closeSubpath()
-            context.setFillColor(ice.cgColor)
-            context.addPath(tail)
-            context.fillPath()
-            label.draw(at: NSPoint(x: x + 10, y: y + 5))
+            for path in [shape, tail] as [CGPath] {
+                context.setFillColor(ice.cgColor)
+                context.addPath(path)
+                context.fillPath()
+            }
+            context.setFillColor(NSColor.white.cgColor)
+            context.fill(CGRect(x: x + 6, y: y + 3, width: width - 12, height: 1.5))
+            label.draw(at: NSPoint(x: x + 10, y: y + 6))
             context.restoreGState()
         }
     }
@@ -379,44 +541,73 @@ final class ArenaView: NSView {
         context.restoreGState()
     }
 
-    private func lettering(_ context: CGContext, _ text: String, x: CGFloat, y: CGFloat,
-                           size: CGFloat, angle: CGFloat, fill: NSColor, keyline: NSColor, alpha: CGFloat) {
-        guard let path = comicPaths[text] else { return }
-        let width = path.boundingBoxOfPath.width
+    /// Comic lettering: every glyph pops in on its own beat with a glow,
+    /// a chunky extruded keyline and a vertical gradient fill.
+    private func lettering(_ context: CGContext, _ text: String, x: CGFloat, y: CGFloat, size: CGFloat,
+                           angle: CGFloat, fill: (top: UInt32, bottom: UInt32), keyline: UInt32,
+                           age: TimeInterval, alpha: CGFloat) {
+        guard let word = comicWords[text] else { return }
+        let key = RGB(keyline)
+        let extrude = key.mix(RGB(0x000000), 0.62)
+        let gradient = CGGradient(colorsSpace: CGColorSpace(name: CGColorSpace.sRGB),
+                                  colors: [RGB(fill.top).cg(), RGB(fill.bottom).cg()] as CFArray,
+                                  locations: [0, 1])
         context.saveGState()
         context.setAlpha(alpha)
         context.translateBy(x: x, y: y)
         context.rotate(by: angle)
         context.scaleBy(x: size / 48, y: -size / 48)
-        context.concatenate(CGAffineTransform(a: 1, b: 0, c: 0.17, d: 1, tx: -width / 2, ty: 0))
+        context.concatenate(CGAffineTransform(a: 1, b: 0, c: 0.17, d: 1, tx: -word.width / 2, ty: 0))
         context.setLineJoin(.round)
-        context.setShadow(offset: .zero, blur: 18, color: (keyline == coral ? coral : gold).cgColor)
-        line(context, path, color: keyline, width: keyline == coral ? 13 : 8)
-        context.setShadow(offset: .zero, blur: 0, color: nil)
-        line(context, path, color: keyline, width: keyline == coral ? 7 : 5)
-        context.setFillColor(fill.cgColor)
-        context.addPath(path)
-        context.fillPath()
-        context.restoreGState()
-    }
+        for (index, letter) in word.letters.enumerated() {
+            let local = reducedMotion ? 1 : backOut(unit((age - Double(index) * 0.013) / 0.1))
+            guard local > 0.01 else { continue }
+            let settle = reducedMotion ? 0 : 1 - unit(age / 0.45)
+            let bounce = (index.isMultiple(of: 2) ? 1 : -1) * 3 * settle
+            let tilt: CGFloat = (index.isMultiple(of: 2) ? 0.05 : -0.05) * (0.4 + settle)
+            let pivot = CGPoint(x: letter.x + letter.width / 2, y: word.capHeight / 2)
+            context.saveGState()
+            context.translateBy(x: pivot.x, y: pivot.y + bounce)
+            context.scaleBy(x: local, y: local)
+            context.rotate(by: tilt)
+            context.translateBy(x: -pivot.x + letter.x, y: -pivot.y)
 
-    private static func comicPath(_ word: String) -> CGPath {
-        let system = NSFont.systemFont(ofSize: 48, weight: .black)
-        let font = CTFontCreateWithName(system.fontName as CFString, 48, nil)
-        let path = CGMutablePath()
-        var pen: CGFloat = 0
-        for code in word.utf16 {
-            var code = code
-            var glyph: CGGlyph = 0
-            guard CTFontGetGlyphsForCharacters(font, &code, &glyph, 1) else { continue }
-            if let letter = CTFontCreatePathForGlyph(font, glyph, nil) {
-                path.addPath(letter, transform: CGAffineTransform(translationX: pen, y: 0))
+            context.setShadow(offset: .zero, blur: 16, color: key.cg(0.9))
+            context.addPath(letter.path)
+            context.setStrokeColor(key.cg())
+            context.setLineWidth(15)
+            context.strokePath()
+            context.setShadow(offset: .zero, blur: 0, color: nil)
+            for step in stride(from: 5, through: 1, by: -1) {
+                context.saveGState()
+                context.translateBy(x: CGFloat(step) * 0.9, y: -CGFloat(step) * 1.1)
+                context.addPath(letter.path)
+                context.setStrokeColor(extrude.cg())
+                context.setLineWidth(15)
+                context.strokePath()
+                context.restoreGState()
             }
-            var advance = CGSize.zero
-            CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, &advance, 1)
-            pen += advance.width - 0.7
+            context.addPath(letter.path)
+            context.setStrokeColor(key.cg())
+            context.setLineWidth(14)
+            context.strokePath()
+            context.addPath(letter.path)
+            context.setStrokeColor(extrude.cg())
+            context.setLineWidth(3.5)
+            context.strokePath()
+            context.saveGState()
+            context.addPath(letter.path)
+            context.clip()
+            if let gradient {
+                context.drawLinearGradient(gradient, start: CGPoint(x: 0, y: word.capHeight),
+                                           end: CGPoint(x: 0, y: 0), options: [.drawsBeforeStartLocation, .drawsAfterEndLocation])
+            }
+            context.setFillColor(RGB.white.cg(0.55))
+            context.fill(CGRect(x: -10, y: word.capHeight * 0.78, width: letter.width + 20, height: 3))
+            context.restoreGState()
+            context.restoreGState()
         }
-        return path
+        context.restoreGState()
     }
 
     private func rect(_ context: CGContext, _ x: CGFloat, _ y: CGFloat, _ w: CGFloat, _ h: CGFloat, _ color: NSColor) {
@@ -451,4 +642,36 @@ final class ArenaView: NSView {
 
     private func unit(_ x: CGFloat) -> CGFloat { min(1, max(0, x)) }
     private func powerOut(_ x: CGFloat, power: CGFloat) -> CGFloat { 1 - pow(1 - x, power) }
+    private func backOut(_ x: CGFloat) -> CGFloat {
+        let t = x - 1
+        return 1 + 2.70158 * t * t * t + 1.70158 * t * t
+    }
+}
+
+/// Glyph outlines for one comic word, kept per letter so each can animate on its own.
+struct ComicWord {
+    let letters: [(path: CGPath, x: CGFloat, width: CGFloat)]
+    let width: CGFloat
+    let capHeight: CGFloat
+
+    init(_ word: String) {
+        let system = NSFont.systemFont(ofSize: 48, weight: .black)
+        let font = CTFontCreateWithName(system.fontName as CFString, 48, nil)
+        var letters: [(path: CGPath, x: CGFloat, width: CGFloat)] = []
+        var pen: CGFloat = 0
+        for code in word.utf16 {
+            var code = code
+            var glyph: CGGlyph = 0
+            guard CTFontGetGlyphsForCharacters(font, &code, &glyph, 1) else { continue }
+            var advance = CGSize.zero
+            CTFontGetAdvancesForGlyphs(font, .horizontal, &glyph, &advance, 1)
+            if let path = CTFontCreatePathForGlyph(font, glyph, nil) {
+                letters.append((path, pen, advance.width))
+            }
+            pen += advance.width + (code == 32 ? 12 : 4.5)
+        }
+        self.letters = letters
+        width = pen
+        capHeight = CTFontGetCapHeight(font)
+    }
 }
