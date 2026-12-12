@@ -45,7 +45,7 @@ struct Controls: View {
         }
         .padding(.horizontal, 18)
         .padding(.bottom, 18)
-        .padding(.top, 33)
+        .padding(.top, 12)
         .frame(width: 334)
         .background(Color(red: 0.065, green: 0.082, blue: 0.13))
         .preferredColorScheme(.dark)
